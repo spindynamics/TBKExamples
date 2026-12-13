@@ -1,30 +1,23 @@
 #!/usr/bin/env bash
 # run from directory where this script is
-cd `echo $0 | sed 's/\(.*\)\/.*/\1/'` # extract pathname
-EXAMPLE_DIR=`pwd`
+cd "$(dirname "$0")" || exit 1
+EXAMPLE_DIR=$PWD
 
-# check whether echo has the -e option
-if test "`echo -e`" = "-e" ; then ECHO=echo ; else ECHO="echo -e" ; fi
-
-$ECHO
-$ECHO "$EXAMPLE_DIR : starting"
-$ECHO
-$ECHO "This example shows how to use TBKOSTER.x to calculate the forces for 4 slabs of Au(111)"
-
+echo
+echo "$EXAMPLE_DIR : starting"
+echo
+echo "This example shows how to use TBKOSTER.x to calculate the forces for 4 slabs of Au(111)"
 
 # set the needed environment variables
 . ../../../environment_variables
 
 a=2.88499566724111
 rm -f out*
-mkdir scf
-rm -f out* ./scf/out*
+# TBKOSTER writes its post-processing output into this directory
+rm -rf scf
+mkdir -p scf
 
-
-cat > Etot_vs_forces.dat << EOF
-@# a f Etot
-EOF
-
+printf '@# a fz Etot\n' > Etot_vs_forces.dat
 
 for dx in -0.1 -0.09 -0.08 -0.07 -0.06 -0.05 -0.04 -0.03 -0.0288 -0.02304 -0.01728 -0.01152 -0.00576 0 0.00576 0.01152 0.01728 0.02304 0.0288 0.03 0.04 0.05; do
 
@@ -96,29 +89,19 @@ cat > in_master.txt<<EOF
  /
 EOF
 
-# Set TBKOSTER root directory in in_master.txt
-sed "s|BIN_DIR|$BIN_DIR|g" in_master.txt >in_master2.txt
-mv -f in_master2.txt in_master.txt
-
-
 # Run TBKOSTER
 $BIN_DIR/TBKOSTER.x
 
+fz=$(awk '/f\(1,:\)/ {gsub(",", ""); print $5; exit}' ./scf/out_log.txt)
+en=$(awk '$1 == "en" {print $3; exit}' out_energy.txt)
 
-cat > alat << EOF
-a= $(echo "$dx" | bc -l)
-EOF
+if [ -z "$fz" ] || [ -z "$en" ]; then
+  echo "ERROR: missing energy or force for dx= ${dx}" >&2
+  exit 1
+fi
 
-grep "Atom 1" ./scf/out_log.txt | awk '{print $8}' | head -1 > fz
+printf '%s\t%s\t%s\n' "$dx" "$fz" "$en" >> Etot_vs_forces.dat
 
-grep -e 'a=' alat | awk '{print $2}' > a
+cp ./scf/out_log.txt "./scf/out_log${dx}.txt"
 
-grep -e 'en =' out_energy.txt | awk '{print $3}' > en
-
-paste a fz en >> Etot_vs_forces.dat
-
-cp ./scf/out_log.txt ./scf/out_log$(echo "$dx" | bc -l).txt
 done
-
-rm -f alat a en fz
- 
