@@ -15,6 +15,6 @@ export LC_ALL
 
 # The following should be good for most cases 
 
-TBKOSTER_ROOT=
+TBKOSTER_ROOT=/home/araven/work/TBKOSTER
 BIN_DIR=${TBKOSTER_ROOT}/build/bin
 TBPARAM_DIR=${TBKOSTER_ROOT}/tb_parameters

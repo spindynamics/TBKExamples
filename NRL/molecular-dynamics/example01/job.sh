@@ -1,25 +1,22 @@
 #!/usr/bin/env bash
 # run from directory where this script is
-cd `echo $0 | sed 's/\(.*\)\/.*/\1/'` # extract pathname
-EXAMPLE_DIR=`pwd`
+cd "$(dirname "$0")" || exit 1
+EXAMPLE_DIR=$PWD
 
-# check whether echo has the -e option
-if test "`echo -e`" = "-e" ; then ECHO=echo ; else ECHO="echo -e" ; fi
-
-$ECHO
-$ECHO "$EXAMPLE_DIR : starting"
-$ECHO
-$ECHO "This example shows how to use TBKOSTER.x to compute the forces on a Pt dimer"
+echo
+echo "$EXAMPLE_DIR : starting"
+echo
+echo "This example shows how to use TBKOSTER.x to compute the forces on a Pt dimer"
 
 # set the needed environment variables
 . ../../../environment_variables
 
-rm -f tempo tempo2
 rm -f Etot_vs_force*
 
-cat > Etot_vs_forces.dat << EOF
-@# a f Etot
-EOF
+# TBKOSTER writes its post-processing output into this directory
+mkdir -p scf
+
+echo '@# a f Etot' > Etot_vs_forces.dat
 
 for a in 1.90 1.92 1.94 1.96 1.98 2.00 2.02 2.04 2.06 2.08 2.10 ; do
 
@@ -47,7 +44,7 @@ cat > in_master.txt<<EOF
  u_lcn(1)=20
  /
 &element_tb
- filename(1) = 'TBPARAM_DIR/pt_par_fcc_bcc_sc_lda_fl'
+ filename(1) = '$TBPARAM_DIR/pt_par_fcc_bcc_sc_lda_fl'
  /
 &lattice
  v_factor =${a}
@@ -91,26 +88,18 @@ cat > in_master.txt<<EOF
  /
 EOF
 
-# Set TBKOSTER root directory in in_master.txt
-sed "s|TBPARAM_DIR|$TBPARAM_DIR|g" in_master.txt >in_master2.txt
-mv -f in_master2.txt in_master.txt
-
 # Run TBKOSTER
 $BIN_DIR/TBKOSTER.x
 
-cat > alat << EOF
-a= $a
-EOF
+fz=$(awk '/f\(1,:\)/ {print $5; exit}' ./scf/out_log.txt)
+en=$(awk '$1 == "en" {print $3; exit}' out_energy.txt)
 
-grep Fz ./scf/out_log.txt | awk '{print $8}' | head -1 > fz
+if [ -z "$fz" ] || [ -z "$en" ]; then
+  echo "ERROR: missing force or energy for a= $a" >&2
+  exit 1
+fi
 
-grep -e 'a=' alat | awk '{print $2}' > a
-
-grep -e 'en =' out_energy.txt | awk '{print $3}' > en
-
-paste a fz en >> Etot_vs_forces.dat
+printf '%s\t%s\t%s\n' "$a" "$fz" "$en" >> Etot_vs_forces.dat
 
 done
-
-rm -f fz en a
 
