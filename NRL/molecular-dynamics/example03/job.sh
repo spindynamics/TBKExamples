@@ -1,30 +1,26 @@
 #!/usr/bin/env bash
 # run from directory where this script is
-cd `echo $0 | sed 's/\(.*\)\/.*/\1/'` # extract pathname
-EXAMPLE_DIR=`pwd`
+cd "$(dirname "$0")" || exit 1
+EXAMPLE_DIR=$PWD
 
-# check whether echo has the -e option
-if test "`echo -e`" = "-e" ; then ECHO=echo ; else ECHO="echo -e" ; fi
-
-$ECHO
-$ECHO "$EXAMPLE_DIR : starting"
-$ECHO
-$ECHO "This example shows how to use TBKOSTER.x to compute the forces on a trimer"
-
-# checking scf folder existence
-if [ ! -d "./scf" ]; then 
-mkdir -p ./scf
-fi
-
-# removing things before computation
-rm -f out_* in_master* results.dat
+echo
+echo "$EXAMPLE_DIR : starting"
+echo
+echo "This example shows how to use TBKOSTER.x to compute the forces on a trimer"
 
 # set the needed environment variables
 . ../../../environment_variables
 
+# TBKOSTER writes its post-processing output into this directory
+rm -rf scf
+mkdir -p scf
+
+# removing things before computation
+rm -f out_* in_master* results.dat
+
 y=$(echo "sqrt(3.0)" | bc -l)
 
-cat > in_master2.txt<<EOF
+cat > in_master.txt<<EOF
 &calculation
  processing = 'scf'
  post_processing= 'forces'
@@ -44,7 +40,7 @@ cat > in_master2.txt<<EOF
  u_lcn(1)=20
  /
 &element_tb
- filename(1) = 'TBPARAM_DIR/pt_par_fcc_bcc_sc_lda_fl'
+ filename(1) = '$TBPARAM_DIR/pt_par_fcc_bcc_sc_lda_fl'
  /
 &lattice
  v_factor = 1.0
@@ -89,26 +85,18 @@ cat > in_master2.txt<<EOF
  /
 EOF
 
-# Set TBKOSTER root directory in in_master.txt
-sed "s|TBPARAM_DIR|$TBPARAM_DIR|g" in_master2.txt >in_master.txt
-rm -f in_master2.txt
-
 # Run TBKOSTER
 $BIN_DIR/TBKOSTER.x
 
-en=$(grep "en =" ./out_energy.txt | cut -d"=" -f2)
+f1=$(awk '/f\(1,:\)/ {gsub(",", ""); printf "%.6f %.6f %.6f %.4f", $3, $4, $5, sqrt($3*$3+$4*$4+$5*$5); exit}' ./scf/out_log.txt)
+f2=$(awk '/f\(2,:\)/ {gsub(",", ""); printf "%.6f %.6f %.6f %.4f", $3, $4, $5, sqrt($3*$3+$4*$4+$5*$5); exit}' ./scf/out_log.txt)
+f3=$(awk '/f\(3,:\)/ {gsub(",", ""); printf "%.6f %.6f %.6f %.4f", $3, $4, $5, sqrt($3*$3+$4*$4+$5*$5); exit}' ./scf/out_log.txt)
+en=$(awk '$1 == "en" {print $3; exit}' out_energy.txt)
 
-Fx1=$(grep "Atom 1" ./scf/out_log.txt | cut -d"=" -f2 | cut -d"F" -f1)
-Fy1=$(grep "Atom 1" ./scf/out_log.txt | cut -d"=" -f3 | cut -d"F" -f1)
-Fz1=$(grep "Atom 1" ./scf/out_log.txt | cut -d"=" -f4)
-F1=$(echo "scale=4; sqrt(${Fx1}*${Fx1}+${Fy1}*${Fy1}+${Fz1}*${Fz1})" | bc -l)
-Fx2=$(grep "Atom 2" ./scf/out_log.txt | cut -d"=" -f2 | cut -d"F" -f1)
-Fy2=$(grep "Atom 2" ./scf/out_log.txt | cut -d"=" -f3 | cut -d"F" -f1)
-Fz2=$(grep "Atom 2" ./scf/out_log.txt | cut -d"=" -f4)
-F2=$(echo "scale=4; sqrt(${Fx2}*${Fx2}+${Fy2}*${Fy2}+${Fz2}*${Fz2})" | bc -l)
-Fx3=$(grep "Atom 3" ./scf/out_log.txt | cut -d"=" -f2 | cut -d"F" -f1)
-Fy3=$(grep "Atom 3" ./scf/out_log.txt | cut -d"=" -f3 | cut -d"F" -f1)
-Fz3=$(grep "Atom 3" ./scf/out_log.txt | cut -d"=" -f4)
-F2=$(echo "scale=4; sqrt(${Fx2}*${Fx2}+${Fy2}*${Fy2}+${Fz2}*${Fz2})" | bc -l)
+if [ -z "$en" ] || [ -z "$f1" ] || [ -z "$f2" ] || [ -z "$f3" ]; then
+  echo "ERROR: missing energy or forces" >&2
+  exit 1
+fi
 
-echo ${z} ${en} ${Fx1} ${Fy1} ${Fz1} ${Fx2} ${Fy2} ${Fz2} ${Fx3} ${Fy3} ${Fz3} >> results.dat
+printf '# en Fx1 Fy1 Fz1 F1 Fx2 Fy2 Fz2 F2 Fx3 Fy3 Fz3 F3\n' > results.dat
+printf '%s %s %s %s\n' "$en" "$f1" "$f2" "$f3" >> results.dat
