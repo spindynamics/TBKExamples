@@ -1,37 +1,20 @@
 #!/usr/bin/env bash
 # run from directory where this script is
-cd `echo $0 | sed 's/\(.*\)\/.*/\1/'` # extract pathname
-EXAMPLE_DIR=`pwd`
+cd "$(dirname "$0")" || exit 1
+EXAMPLE_DIR=$PWD
 
-# check whether echo has the -e option
-if test "`echo -e`" = "-e" ; then ECHO=echo ; else ECHO="echo -e" ; fi
-
-$ECHO
-$ECHO "$EXAMPLE_DIR : starting"
-$ECHO
-$ECHO "This example shows how to use TBKOSTER.x to compute the forces"
+echo
+echo "$EXAMPLE_DIR : starting"
+echo
+echo "This example shows how to use TBKOSTER.x to compute the forces"
 
 # set the needed environment variables
 . ../../../environment_variables
 
-# checking scf folder existence
-if [ ! -d "./scf" ]; then 
-    mkdir -p ./scf
-fi
+# TBKOSTER writes its post-processing output into this directory
+mkdir -p scf
 
-rm -f results.dat
-
-print_forces(){
-    Fx1=$(grep "Atom 1" ./scf/out_log.txt | cut -d"=" -f2 | cut -d"F" -f1)
-    Fy1=$(grep "Atom 1" ./scf/out_log.txt | cut -d"=" -f3 | cut -d"F" -f1)
-    Fz1=$(grep "Atom 1" ./scf/out_log.txt | cut -d"=" -f4)
-    Fx2=$(grep "Atom 2" ./scf/out_log.txt | cut -d"=" -f2 | cut -d"F" -f1)
-    Fy2=$(grep "Atom 2" ./scf/out_log.txt | cut -d"=" -f3 | cut -d"F" -f1)
-    Fz2=$(grep "Atom 2" ./scf/out_log.txt | cut -d"=" -f4)
-    en=$(grep "en =" ./out_energy.txt | cut -d"=" -f2)
-    x=$(echo "sqrt(3)*${z}*${v_factor}" | bc -l)
-    echo ${k} ${x} ${en} ${Fx1} ${Fy1} ${Fz1} ${Fx2} ${Fy2} ${Fz2} >> results.dat
-}
+printf '# k x en Fx1 Fy1 Fz1 Fx2 Fy2 Fz2\n' > results.dat
 
 v_factor=6.0
 epsilon=0.001
@@ -65,7 +48,7 @@ cat > in_master.txt<<EOF
  u_lcn(1)=20
  /
 &element_tb
- filename(1) = 'TBPARAM_DIR/pt_par_fcc_bcc_sc_lda_fl'
+ filename(1) = '$TBPARAM_DIR/pt_par_fcc_bcc_sc_lda_fl'
  /
 &lattice
  v_factor = ${v_factor}
@@ -108,14 +91,20 @@ cat > in_master.txt<<EOF
  /
 EOF
 
-# Set TBKOSTER root directory in in_master.txt
-sed "s|TBPARAM_DIR|$TBPARAM_DIR|g" in_master.txt >in_master2.txt
-mv -f in_master2.txt in_master.txt
-
 # Run TBKOSTER
 $BIN_DIR/TBKOSTER.x
 
-print_forces
+f1=$(awk '/f\(1,:\)/ {gsub(",", ""); printf "%.6f %.6f %.6f", $3, $4, $5; exit}' ./scf/out_log.txt)
+f2=$(awk '/f\(2,:\)/ {gsub(",", ""); printf "%.6f %.6f %.6f", $3, $4, $5; exit}' ./scf/out_log.txt)
+en=$(awk '$1 == "en" {print $3; exit}' out_energy.txt)
+x=$(echo "sqrt(3)*${z}*${v_factor}" | bc -l)
+
+if [ -z "$en" ] || [ -z "$f1" ] || [ -z "$f2" ]; then
+  echo "ERROR: missing energy or forces for z=${z}" >&2
+  exit 1
+fi
+
+printf '%s %s %s %s %s\n' "$k" "$x" "$en" "$f1" "$f2" >> results.dat
 
 done
 done
