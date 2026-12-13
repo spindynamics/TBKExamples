@@ -1,37 +1,31 @@
 #!/usr/bin/env bash
 # run from directory where this script is
-cd `echo $0 | sed 's/\(.*\)\/.*/\1/'` # extract pathname
-EXAMPLE_DIR=`pwd`
+cd "$(dirname "$0")" || exit 1
+EXAMPLE_DIR=$PWD
 
-
-# check whether echo has the -e option
-if test "`echo -e`" = "-e" ; then ECHO=echo ; else ECHO="echo -e" ; fi
-
-$ECHO
-$ECHO "$EXAMPLE_DIR : starting"
-$ECHO
-$ECHO "Forces for the Cr triangular trimer to a non-collinear magnetic calculation."
+echo
+echo "$EXAMPLE_DIR : starting"
+echo
+echo "Forces for the Cr triangular trimer to a non-collinear magnetic calculation."
 
 # set the needed environment variables
 . ../../../environment_variables
 
 rm -f out*
-rm -f scf/*
-mkdir scf
+# TBKOSTER writes its post-processing output into this directory
+rm -rf scf
+mkdir -p scf
 rm -f tempo tempo2
 rm -f Etot_vs_force*
 
-cat > Etot_vs_forces.dat << EOF
-@# a f Etot
-EOF
+printf '@# a fx Etot\n' > Etot_vs_forces.dat
 
 for dx in  -0.04 -0.035 -0.03 -0.025 -0.02 -0.01 0 0.01 0.02 0.025 0.03 0.035 0.04  ; do
 
   echo "dx= ${dx}"
 
-
-
-
+# verbose=.true. is not usable here: TBKOSTER 1.9.5.0 segfaults on an
+# absent optional argument (merge() in atom_mod.write_txt_formatted)
 cat > in_master.txt<<EOF
 &units
  energy = 'eV'
@@ -99,7 +93,7 @@ cat > in_master.txt<<EOF
 &scf
  delta_en = 0.00001
  delta_q  = 0.00001
- verbose = .true.
+ verbose = .false.
  ni_max = 1500
  /
 &forces
@@ -107,27 +101,20 @@ cat > in_master.txt<<EOF
  /
 EOF
 
-# Set TBKOSTER root directory in in_master.txt
-#sed "s|BIN_DIR|$BIN_DIR|g" in_master.txt >in_master2.txt
-#mv -f in_master2.txt in_master.txt
-
-
 # Run TBKOSTER
-$BIN_DIR/TBKOSTER.x 
+$BIN_DIR/TBKOSTER.x
 
-cat > alat << EOF
-a= $(echo "$dx*2.00" | bc -l)
-EOF
+a=$(echo "$dx*2.00" | bc -l)
+fx=$(awk '/f\(1,:\)/ {gsub(",", ""); print $3; exit}' ./scf/out_log.txt)
+en=$(awk '$1 == "en" {print $3; exit}' out_energy.txt)
 
-grep 'Atom 1' ./scf/out_log.txt | awk '{print $4}' | head -1 > fx
+if [ -z "$fx" ] || [ -z "$en" ]; then
+  echo "ERROR: missing energy or force for dx= ${dx}" >&2
+  exit 1
+fi
 
-grep -e 'a=' alat | awk '{print $2}' > a
+printf '%s\t%s\t%s\n' "$a" "$fx" "$en" >> Etot_vs_forces.dat
 
-grep -e 'en =' out_energy.txt | awk '{print $3}' > en
+cp ./scf/out_log.txt "./scf/out_log${dx}.txt"
 
-paste a fx en >> Etot_vs_forces.dat
-
-cp ./scf/out_log.txt ./scf/out_log$(echo "$dx*2.03" | bc -l).txt
 done
-
-rm -f a alat en fx
